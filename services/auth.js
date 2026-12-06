@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import Session from "../models/Session.js";
-import { hashToken } from "../middleware/auth.js";
+const hashToken = (value) =>
+  crypto.createHash("sha256").update(value).digest("hex");
 
 const sessionDays = () => Number(process.env.SESSION_DAYS) || 7;
 
@@ -67,4 +68,15 @@ export async function resetPassword(token, password) {
   user.resetExpires = undefined;
   await user.save();
   await Session.deleteMany({ userId: user._id });
+}
+
+export async function restoreSession(raw) {
+  if (!raw) return null;
+  const session = await Session.findOne({
+    tokenHash: hashToken(raw),
+    expiresAt: { $gt: new Date() },
+  });
+  if (!session) return null;
+  const user = await User.findById(session.userId);
+  return user ? { user, session } : null;
 }

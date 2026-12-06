@@ -1,21 +1,12 @@
-import crypto from "node:crypto";
-import Session from "../models/Session.js";
-import User from "../models/User.js";
+import { restoreSession as findSession } from "../../services/auth.js";
 import { asyncHandler, fail } from "../utils/http.js";
-export const hashToken = (s) =>
-  crypto.createHash("sha256").update(s).digest("hex");
 async function restoreSession(req) {
   const raw = req.cookies?.[process.env.COOKIE_NAME || "viarena_session"];
   if (!raw) return;
-  const session = await Session.findOne({
-    tokenHash: hashToken(raw),
-    expiresAt: { $gt: new Date() },
-  });
-  if (!session) return;
-  const user = await User.findById(session.userId);
-  if (!user) return;
-  req.user = user;
-  req.sessionRecord = session;
+  const restored = await findSession(raw);
+  if (!restored) return;
+  req.user = restored.user;
+  req.sessionRecord = restored.session;
 }
 export const optionalAuth = asyncHandler(async (req, _res, next) => {
   await restoreSession(req);
@@ -35,14 +26,25 @@ export function canManage(event, user, permission = "edit") {
   const equivalent = {
     edit: ["edit", "manage_event"],
     publish: ["publish", "manage_event"],
-    viewRegistrations: ["viewRegistrations", "manage_registrations", "manage_teams", "manage_participation"],
+    viewRegistrations: [
+      "viewRegistrations",
+      "manage_registrations",
+      "manage_teams",
+      "manage_participation",
+    ],
     manageRegistrations: ["manageRegistrations", "manage_registrations"],
   };
   if (user.roles.includes("Admin")) return true;
-  if (String(event.ownerId) === String(user._id) && user.roles.includes("Organizer")) return true;
+  if (
+    String(event.ownerId) === String(user._id) &&
+    user.roles.includes("Organizer")
+  )
+    return true;
   return !!event.coOrganizers?.some(
     (c) =>
       String(c.userId) === String(user._id) &&
-      c.permissions.some((value) => (equivalent[permission] || [permission]).includes(value)),
+      c.permissions.some((value) =>
+        (equivalent[permission] || [permission]).includes(value),
+      ),
   );
 }

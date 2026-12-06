@@ -5,6 +5,3 @@ export const fail = (status, message) =>
 export function validId(id) {
   return /^[a-f\d]{24}$/i.test(id || "");
 }
-export function safeUser(u) {
-  return u?.toJSON ? u.toJSON() : u;
-}

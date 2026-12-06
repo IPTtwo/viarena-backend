@@ -1,11 +1,6 @@
-import { asyncHandler, fail } from "../utils/http.js";
-import { requireAuth } from "../middleware/auth.js";
-import {
-  forgotPasswordSchema,
-  loginSchema,
-  resetPasswordSchema,
-  signupSchema,
-} from "../validators/auth.js";
+import { checkValidation } from "../validators/common.js";
+import { asyncHandler, fail } from "../src/utils/http.js";
+import { requireAuth } from "../src/middleware/auth.js";
 import {
   authenticate,
   createParticipant,
@@ -23,7 +18,8 @@ const cookieOptions = () => ({
 });
 
 export const signup = asyncHandler(async (req, res) => {
-  const body = signupSchema.parse(req.body);
+  checkValidation(req);
+  const body = req.body;
   const domain = process.env.SCHOOL_EMAIL_DOMAIN || "adnu.edu.ph";
   if (!body.email.endsWith(`@${domain}`))
     throw fail(400, "School email required");
@@ -31,7 +27,8 @@ export const signup = asyncHandler(async (req, res) => {
 });
 
 export const login = asyncHandler(async (req, res) => {
-  const { email, password } = loginSchema.parse(req.body);
+  checkValidation(req);
+  const { email, password } = req.body;
   const { user, rawToken, days } = await authenticate(email, password);
   res.cookie(cookieName(), rawToken, {
     ...cookieOptions(),
@@ -49,7 +46,8 @@ export const logout = asyncHandler(async (req, res) => {
 export const me = [requireAuth, (req, res) => res.json({ user: req.user })];
 
 export const forgotPassword = asyncHandler(async (req, res) => {
-  const { email } = forgotPasswordSchema.parse(req.body);
+  checkValidation(req);
+  const { email } = req.body;
   const token = await issuePasswordReset(email);
   if (token && process.env.NODE_ENV !== "production")
     console.log(
@@ -62,7 +60,8 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 });
 
 export const reset = asyncHandler(async (req, res) => {
-  const { token, password } = resetPasswordSchema.parse(req.body);
+  checkValidation(req);
+  const { token, password } = req.body;
   await resetPassword(token, password);
   res.json({ message: "Password updated" });
 });
