@@ -232,7 +232,7 @@ Set a Postman variable `baseUrl=http://localhost:5000/api`. Send JSON with `Cont
 | `POST /auth/forgot-password`, `POST /auth/reset-password` | Recovery / `{token,password}` reset |
 | `PATCH /users/me` | Own `name`, `studentId`, `bio`, `avatar`; roles rejected |
 | `GET /events`, `GET /events/:eventId` | Published list / detail; drafts restricted |
-| `POST /events`, `PATCH /events/:eventId` | Create draft / edit permitted fields |
+| `POST /events`, `PUT /events/:eventId`, `PATCH /events/:eventId` | Create draft / edit permitted fields |
 | `POST /events/:eventId/publish`, `POST /events/:eventId/unpublish` | Visibility |
 | `POST /events/:eventId/registrations` | Atomic registration/capacity check |
 | `DELETE /events/:eventId/registrations/me` | Own cancellation before start |
@@ -245,20 +245,20 @@ Set a Postman variable `baseUrl=http://localhost:5000/api`. Send JSON with `Cont
 | `GET /workspace/join/:code` | Enabled published-event join code lookup |
 | `POST /workspace/actions/:action` | Authorized workspace mutation |
 
-Workspace actions: `createTeam`, `placeMember`, `assignTeamRole`, `saveTask`, `updateTaskStatus`, `saveSchedule`, `removeSchedule`, `saveStream`, `confirmParticipation`, `setCoOrganizer`, `reassignEventOwner`, `generateJoinCode`, `disableJoinCode`. Exact bodies are in [action schemas](./src/routes/workspace.js) and [integration request examples](./tests/integration.test.js).
+Workspace actions: `createTeam`, `placeMember`, `assignTeamRole`, `saveTask`, `updateTaskStatus`, `saveSchedule`, `removeSchedule`, `saveStream`, `confirmParticipation`, `setCoOrganizer`, `reassignEventOwner`, `generateJoinCode`, `disableJoinCode`. Exact bodies are in [action schemas](./routes/workspace.js) and [integration request examples](./tests/integration.test.js).
 
 ## Code map
 
 | Location | Responsibility |
 | --- | --- |
-| [src/server.js](./src/server.js) | Environment, database, ordinary Node listener |
+| [server.js](./server.js) | Environment, database, ordinary Node listener |
 | [src/app.js](./src/app.js) | Express, API/errors, Vercel export |
 | [src/config/db.js](./src/config/db.js) | Reusable database connection |
-| [src/routes/](./src/routes/) | Auth, profiles, events, registrations, admin, workspace |
-| [src/controllers/](./src/controllers/), [src/services/](./src/services/) | Auth/profile operations |
+| [routes/](./routes/) | Auth, profiles, events, registrations, admin, workspace |
+| [controllers/](./controllers/), [services/](./services/) | Request handling / database and business operations for every API area |
 | [src/middleware/auth.js](./src/middleware/auth.js) | Sessions and event permissions |
-| [src/models/](./src/models/) | MongoDB schemas/indexes |
-| [src/validators/](./src/validators/) | Auth/profile validation |
+| [models/](./models/) | MongoDB schemas/indexes |
+| [validators/](./validators/) | express-validator middleware and shared input schemas |
 | [scripts/](./scripts/), [tests/](./tests/) | Admin CLI, disposable browser server, tests |
 
 ## Troubleshooting
@@ -276,3 +276,117 @@ Workspace actions: `createTeam`, `placeMember`, `assignTeamRole`, `saveTask`, `u
 | Port in use | Stop the earlier process with Ctrl+C before restarting |
 
 Older standalone API, file, integration and Postman guides were consolidated here.
+
+
+VIA-INT-004
+For the backend, updated the environment and dependency setup, improved the API and database/server wiring, added shared HTTP utilities, created a disposable browser-test server, and added or updated integration and application smoke tests. I also refreshed the backend documentation for installation, testing, and deployment.
+
+.env.example — updated environment variable examples
+package.json — updated scripts and dependencies
+package-lock.json — synchronized dependency lockfile
+README.md — updated setup, testing, and deployment instructions
+src/app.js — connected the API routes and middleware
+src/config/db.js — improved database configuration
+server.js - server startup and database connection handling
+src/utils/http.js — added shared HTTP helpers
+scripts/browser-test-server.js — added a disposable backend server for browser tests
+tests/integration.test.js — added API integration tests
+tests/crud.test.js - CRUD, persistence and application smoke tests
+## Instructor architecture and implementation notes
+
+The repository itself is the backend folder; no second nested backend/package installation is needed. The instructor reference is [backend-structure](https://github.com/Accerly13/backend-structure/tree/main/backend). Its server, controller, service and express-validator examples were inspected. The lecture PDF was not present in this workspace, so PDF-specific details could not be verified.
+
+`Frontend ? routes ? validators ? controllers ? services ? Mongoose models ? MongoDB`
+
+`server.js` loads dotenv, starts Express from `src/app.js`, connects through `src/config/db.js`, and listens only after MongoDB connects. The app remains separately importable for tests and Vercel. The root entry is the only server launcher.
+
+~~~text
+viarena-backend/
++-- server.js
++-- package.json / package-lock.json
++-- .env                  # private; never commit
++-- .env.example          # placeholders only
++-- .gitignore
++-- routes/               # auth, users, events, registrations, admin, workspace
++-- controllers/          # request inputs, validation results, status/JSON responses
++-- services/             # database queries, transactions and business permissions
++-- validators/           # express-validator input rules
++-- models/               # User, Session, Event, Registration, AuditLog, Workspace
++-- src/
+�   +-- app.js            # Express configuration and serverless export
+�   +-- server.js         # compatibility entry
+�   +-- config/db.js
+�   +-- middleware/auth.js
+�   +-- utils/            # HTTP helpers and token hashing
++-- scripts/              # administrator creation, syntax check, browser test API
++-- tests/
++-- postman/ViArena.postman_collection.json
+~~~
+
+Routes contain HTTP methods, validation and authentication middleware, and controller calls. Controllers check express-validator results and pass plain input values to services; services receive no Express request/response objects. Database session lookup also runs in the authentication service. Session and audit records are internal records with controlled operations, not public unrestricted CRUD resources.
+
+All input validation uses express-validator directly, including the administrator CLI and tests. The former Zod dependency and schema adapter have been removed. Routes run body, ID and query rules before controllers. This preserves the existing frontend error format: HTTP 400 with `error` and `details.fieldErrors`. Unknown fields on profile edits, event edits and workspace actions are rejected. Signup ignores requested roles and event creation ignores requested ownership; the server assigns these fields. Existing cookie sessions, permission checks and registration transactions are preserved.
+
+### Models and MongoDB collections
+
+| Model | Collection | Purpose / constraints |
+| --- | --- | --- |
+| User | users | School accounts, hashed passwords; unique email and student ID |
+| Session | sessions | Hashed cookie tokens; unique token and expiry TTL index |
+| Event | events | Draft/published events, bounded text, positive integer capacity, owner/staff and stream settings |
+| Registration | registrations | Unique event/user pair, Registered or Cancelled |
+| Team | teams | Unique event/team name, members, manager and handlers |
+| Task | tasks | Team assignment, deadline, To Do/In Progress/Done |
+| Schedule | schedules | Event agenda with start/end times |
+| Attendance | attendances | Unique event/user verified participation |
+| JoinCode | joincodes | Unique event and code; enabled flag |
+| AuditLog | auditlogs | Actor, action, event/user target, reason and changes |
+
+Workspace models share [models/Workspace.js](./models/Workspace.js) and their related routes/controllers/services/validators use the workspace files. Streams are embedded in events. The existing action API is preserved for the React store; teams/tasks/attendance/join codes do not expose unrestricted generic CRUD endpoints.
+
+### Event REST additions
+
+| Method | Path | Input and behavior |
+| --- | --- | --- |
+| PUT | /api/events/:eventId | All required event fields, same permissions as PATCH; replaces editable fields |
+| DELETE | /api/events/:eventId | Owner/Admin only; draft with no registration history; removes dependent workspace records atomically |
+
+Published events and any event with registration history return 409 on deletion. Unpublish those events to hide them while preserving history. Malformed IDs return 400, missing records 404, duplicate unique values 409, forbidden operations 403, and unexpected errors a generic 500. Mongoose validation failures return 400. PUT and PATCH run schema validation and document validation on save.
+
+### Example requests and Postman walkthrough
+
+Import [the Postman collection](./postman/ViArena.postman_collection.json). Set `baseUrl=http://localhost:5000/api`; fill `eventId`, `userId`, `registrationId`, `teamId`, `taskId`, `scheduleId`, and `code` from actual responses. Requests include example JSON for every existing workspace action and account/event write operation. Use separate Postman cookie jars or log out/log in when switching accounts. The collection is a manual request catalog, not an ordered automated collection run.
+
+Event POST/PUT example:
+
+~~~json
+{
+  "title": "Campus Tournament",
+  "category": "Esports",
+  "description": "Campus event",
+  "venue": "Campus Hall",
+  "start": "2035-06-15T09:00:00+08:00",
+  "end": "2035-06-15T17:00:00+08:00",
+  "deadline": "2035-06-14T17:00:00+08:00",
+  "capacity": 100,
+  "cover": "",
+  "eligibility": "Students"
+}
+~~~
+
+For partial updates use `PATCH /api/events/:eventId` with `{"title":"Updated Campus Tournament"}`. Team creation uses `POST /api/workspace/actions/createTeam` with `{"eventId":"YOUR_EVENT_ID","name":"Team Alpha"}`. Set `taskId`/`scheduleId` to null when creating and an existing ID when editing with saveTask/saveSchedule.
+
+1. Sign up a Participant, repeat signup to verify 409, and submit an invalid email/password to verify 400.
+2. Create an Admin with the documented CLI; log in as Admin and grant Organizer with a reason. Log in as that Organizer.
+3. Create a draft, GET it as its owner, PATCH/PUT it, publish it, and GET the public list/detail. Guest access to a draft must return 404.
+4. Log in as Participant and register. Repeat to verify 409; verify own registration and the Organizer's roster. Test concurrent registrations against capacity.
+5. As staff, create a team and place a registered participant; repeat the team name to verify 409. Assign Manager/Handler, create/edit a task, update task status, create/edit/remove a schedule, save stream settings, verify participation, and enable/disable a join code. Check each change in GET /workspace and refresh the frontend.
+6. For each ID-taking operation, replace its ID with `invalid` (400) and an unused valid 24-character ID (404 where a record is required). Retry as a guest (401) and an unauthorized Participant (403).
+7. Cancel the registration and verify team/task/attendance cleanup. Confirm deletion rejects published events or registration history (409); use a separate unused draft to test successful DELETE and subsequent 404.
+8. Restart the backend against the same database and verify event/profile/registration data persists. Restarting a disposable test database intentionally clears it.
+
+### Validation results and limits
+
+The automated backend suite uses disposable MongoDB replica sets and covers account duplication, event POST/GET/PUT/PATCH/DELETE, malformed JSON, bad/missing IDs, invalid dates/capacity, query validation, duplicate teams, authorization, registration concurrency and cleanup, workspace features, and API/database reconnection with persisted records and sessions. Existing browser tests exercise the React frontend through both development and production proxies. Run `npm run check` and `npm test` in this backend; run `npm run test:e2e` in the frontend for current results. Importing the collection does not itself execute tests.
+
+The instructor PDF remains unavailable. Production password recovery still requires an email provider. Atlas or a local replica set is required for transactions. No private Atlas database was used for automated tests. Credential values previously present in the tracked environment example were replaced with placeholders; rotate any credentials that were exposed there. The actual private .env is preserved.
