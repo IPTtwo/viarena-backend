@@ -1,4 +1,4 @@
-import { restoreSession as findSession } from "../../services/auth.js";
+import { restoreSession as findSession } from "../services/auth.js";
 import { asyncHandler, fail } from "../utils/http.js";
 async function restoreSession(req) {
   const raw = req.cookies?.[process.env.COOKIE_NAME || "viarena_session"];

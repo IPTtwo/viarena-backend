@@ -11,6 +11,9 @@ const email = () =>
     .toLowerCase();
 const password = () =>
   text("password", 8, 128)
+    .bail()
+    .custom((value) => Buffer.byteLength(value, "utf8") <= 72)
+    .withMessage("Password must use at most 72 UTF-8 bytes")
     .matches(/[a-z]/)
     .withMessage("Password needs a lowercase letter")
     .matches(/[A-Z]/)
@@ -35,6 +38,6 @@ export const forgotPasswordRules = [
 ];
 export const resetPasswordRules = [
   allowedFields(["token", "password"], { strip: true }),
-  text("token", 32, 1024),
+  text("token", 64, 64).matches(/^[a-f0-9]{64}$/),
   password(),
 ];

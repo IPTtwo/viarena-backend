@@ -46,6 +46,7 @@ Expect `MongoDB connected` and a listener at `http://localhost:5000`. Keep the t
 | `COOKIE_NAME` | `viarena_session` |
 | `SESSION_DAYS` | `7` |
 | `SCHOOL_EMAIL_DOMAIN` | `adnu.edu.ph` |
+| `LOG_DEV_RESET_LINKS` | `false`; enable only on your local development server |
 | `RESET_BASE_URL` | `http://localhost:5173/reset-password` |
 | `TRUST_PROXY_HOPS` | `0` locally; increase only for a verified proxy chain |
 
@@ -83,7 +84,7 @@ Test signup → login → refresh → profile save → refresh → logout. Accou
 
 ## First administrator and application use
 
-Public signup creates Participants. Passwords require 8–128 characters, uppercase, lowercase and a digit. In the backend folder with `.env` pointing to the intended database:
+Public signup creates Participants. New passwords require at least eight characters, an uppercase letter, a lowercase letter, and a digit. The maximum is 72 UTF-8 bytes. In the backend folder with `.env` pointing to the intended database:
 
 ```powershell
 $adminPassword = Read-Host 'New administrator password' -AsSecureString
@@ -104,7 +105,24 @@ This creates a new Participant/Organizer/Admin account and refuses existing emai
 4. Staff manage registrations and verify participation. Managers assign team tasks; participants update status.
 5. Reassign an Organizer's owned events before revoking their role.
 
-Production password-reset email delivery is not implemented; development reset links appear in backend logs. Streams are external links. Images use bounded JSON/data URLs; there is no multipart upload service.
+Streams are external links. Images use bounded JSON/data URLs. The API accepts no multipart uploads.
+
+## Backend security
+
+| Control | How it works | Where to find it |
+| --- | --- | --- |
+| Browser write protection | Requests that change state are rejected with `403` when their browser `Origin` is outside the exact `CLIENT_ORIGIN` allowlist. This also protects login and logout. Command-line clients may omit `Origin` and still go through the endpoint's normal authentication and authorization checks. | [App middleware](./src/app.js) |
+| Session cookies | Login issues a random token in an HttpOnly, SameSite=Lax cookie. Production adds Secure, so the browser sends it over HTTPS. MongoDB stores only the token hash. Logout removes the matching session. | [Auth controller](./src/controllers/auth.js), [Auth service](./src/services/auth.js), [Session model](./src/models/Session.js) |
+| Request throttling | An IP can make 60 total auth requests every 15 minutes. Within that budget, endpoint limits are 10 signups, 20 logins, 5 recovery requests, and 10 reset attempts. The workspace snapshot allows 120 requests per minute and join-code lookup allows 30. Throttled requests return `429` and include `Retry-After`. | [Global auth limit](./src/app.js), [Auth routes](./src/routes/auth.js), [Workspace routes](./src/routes/workspace.js), [Limiter helper](./src/middleware/rate-limit.js) |
+| Public event responses | The event list and public event detail omit co-organizer IDs and their permission assignments. Users with permission to edit the event can still see its staff assignments in the detail response. | [Event service](./src/services/events.js) |
+| Password handling | bcrypt hashes passwords before storage. Signup, administrator creation, and password reset cap new passwords at 72 UTF-8 bytes to prevent bcrypt from silently ignoring trailing bytes. Existing accounts can still sign in with their current passwords. | [Password validation](./src/validators/auth.js), [Auth service](./src/services/auth.js), [Administrator script](./scripts/create-admin.js) |
+| Password recovery | With local recovery enabled, the API generates a token valid for 15 minutes and stores only its hash. A MongoDB transaction consumes the token, updates the password, and deletes the account's stored sessions. Local reset links appear in the backend terminal only with `NODE_ENV=development` and `LOG_DEV_RESET_LINKS=true`. | [Recovery controller](./src/controllers/auth.js), [Auth service](./src/services/auth.js), [Example configuration](./.env.example) |
+
+Set `CLIENT_ORIGIN` to the browser-facing frontend origin, including the scheme and any non-default port. List additional trusted origins as comma-separated values. Set `NODE_ENV=production` on the deployed API and use HTTPS. Verify `TRUST_PROXY_HOPS` against the deployment setup so the limiter sees client IPs. The limiter counters reset when the process restarts and are per instance. A shared store or gateway is needed for a single quota across multiple instances.
+
+Production recovery returns `503` until an email delivery flow is added. Signup still checks only the email domain and student ID format and uniqueness. Verifying mailbox ownership and matching student IDs to a trusted roster require separate systems. The workspace snapshot still returns the full published event set for frontend compatibility.
+
+With a local copy of `tests/`, run `npm test` to verify origin checks, event field visibility, concurrent password resets, and rate-limit responses against a disposable MongoDB replica set.
 
 ## Tests and commands
 
@@ -245,7 +263,7 @@ Set a Postman variable `baseUrl=http://localhost:5000/api`. Send JSON with `Cont
 | `GET /workspace/join/:code` | Enabled published-event join code lookup |
 | `POST /workspace/actions/:action` | Authorized workspace mutation |
 
-Workspace actions: `createTeam`, `placeMember`, `assignTeamRole`, `saveTask`, `updateTaskStatus`, `saveSchedule`, `removeSchedule`, `saveStream`, `confirmParticipation`, `setCoOrganizer`, `reassignEventOwner`, `generateJoinCode`, `disableJoinCode`. Exact bodies are in [action schemas](./routes/workspace.js) and [integration request examples](./tests/integration.test.js).
+Workspace actions: `createTeam`, `placeMember`, `assignTeamRole`, `saveTask`, `updateTaskStatus`, `saveSchedule`, `removeSchedule`, `saveStream`, `confirmParticipation`, `setCoOrganizer`, `reassignEventOwner`, `generateJoinCode`, `disableJoinCode`. Exact bodies are in [action schemas](./src/validators/workspace.js).
 
 ## Code map
 
@@ -254,12 +272,12 @@ Workspace actions: `createTeam`, `placeMember`, `assignTeamRole`, `saveTask`, `u
 | [server.js](./server.js) | Environment, database, ordinary Node listener |
 | [src/app.js](./src/app.js) | Express, API/errors, Vercel export |
 | [src/config/db.js](./src/config/db.js) | Reusable database connection |
-| [routes/](./routes/) | Auth, profiles, events, registrations, admin, workspace |
-| [controllers/](./controllers/), [services/](./services/) | Request handling / database and business operations for every API area |
+| [routes/](./src/routes/) | Auth, profiles, events, registrations, admin, workspace |
+| [controllers/](./src/controllers/), [services/](./src/services/) | Request handling / database and business operations for every API area |
 | [src/middleware/auth.js](./src/middleware/auth.js) | Sessions and event permissions |
-| [models/](./models/) | MongoDB schemas/indexes |
-| [validators/](./validators/) | express-validator middleware and shared input schemas |
-| [scripts/](./scripts/), [tests/](./tests/) | Admin CLI, disposable browser server, tests |
+| [models/](./src/models/) | MongoDB schemas/indexes |
+| [validators/](./src/validators/) | express-validator middleware and shared input schemas |
+| [scripts/](./scripts/) | Admin CLI, disposable browser server, syntax checks |
 
 ## Troubleshooting
 
@@ -307,20 +325,17 @@ viarena-backend/
 +-- .env                  # private; never commit
 +-- .env.example          # placeholders only
 +-- .gitignore
-+-- routes/               # auth, users, events, registrations, admin, workspace
-+-- controllers/          # request inputs, validation results, status/JSON responses
-+-- services/             # database queries, transactions and business permissions
-+-- validators/           # express-validator input rules
-+-- models/               # User, Session, Event, Registration, AuditLog, Workspace
 +-- src/
-�   +-- app.js            # Express configuration and serverless export
-�   +-- server.js         # compatibility entry
-�   +-- config/db.js
-�   +-- middleware/auth.js
-�   +-- utils/            # HTTP helpers and token hashing
+|   +-- app.js            # Express configuration and serverless export
+|   +-- routes/           # API endpoints and their middleware
+|   +-- controllers/      # Request handling and HTTP responses
+|   +-- services/         # Business rules and database queries
+|   +-- validators/       # Shared and feature-specific input rules
+|   +-- models/           # Mongoose schemas and indexes
+|   +-- config/db.js
+|   +-- middleware/
+|   +-- utils/http.js
 +-- scripts/              # administrator creation, syntax check, browser test API
-+-- tests/
-+-- postman/ViArena.postman_collection.json
 ~~~
 
 Routes contain HTTP methods, validation and authentication middleware, and controller calls. Controllers check express-validator results and pass plain input values to services; services receive no Express request/response objects. Database session lookup also runs in the authentication service. Session and audit records are internal records with controlled operations, not public unrestricted CRUD resources.
@@ -342,7 +357,7 @@ All input validation uses express-validator directly, including the administrato
 | JoinCode | joincodes | Unique event and code; enabled flag |
 | AuditLog | auditlogs | Actor, action, event/user target, reason and changes |
 
-Workspace models share [models/Workspace.js](./models/Workspace.js) and their related routes/controllers/services/validators use the workspace files. Streams are embedded in events. The existing action API is preserved for the React store; teams/tasks/attendance/join codes do not expose unrestricted generic CRUD endpoints.
+Workspace models share [models/Workspace.js](./src/models/Workspace.js) and their related routes/controllers/services/validators use the workspace files. Streams are embedded in events. The existing action API is preserved for the React store; teams/tasks/attendance/join codes do not expose unrestricted generic CRUD endpoints.
 
 ### Event REST additions
 
@@ -355,7 +370,7 @@ Published events and any event with registration history return 409 on deletion.
 
 ### Example requests and Postman walkthrough
 
-Import [the Postman collection](./postman/ViArena.postman_collection.json). Set `baseUrl=http://localhost:5000/api`; fill `eventId`, `userId`, `registrationId`, `teamId`, `taskId`, `scheduleId`, and `code` from actual responses. Requests include example JSON for every existing workspace action and account/event write operation. Use separate Postman cookie jars or log out/log in when switching accounts. The collection is a manual request catalog, not an ordered automated collection run.
+If you have a local Postman collection, set its base URL to `http://localhost:5000/api`.
 
 Event POST/PUT example:
 
@@ -387,6 +402,6 @@ For partial updates use `PATCH /api/events/:eventId` with `{"title":"Updated Cam
 
 ### Validation results and limits
 
-The automated backend suite uses disposable MongoDB replica sets and covers account duplication, event POST/GET/PUT/PATCH/DELETE, malformed JSON, bad/missing IDs, invalid dates/capacity, query validation, duplicate teams, authorization, registration concurrency and cleanup, workspace features, and API/database reconnection with persisted records and sessions. Existing browser tests exercise the React frontend through both development and production proxies. Run `npm run check` and `npm test` in this backend; run `npm run test:e2e` in the frontend for current results. Importing the collection does not itself execute tests.
+The automated backend suite uses disposable MongoDB replica sets and covers account duplication, event POST/GET/PUT/PATCH/DELETE, malformed JSON, bad/missing IDs, invalid dates/capacity, query validation, duplicate teams, authorization, registration concurrency and cleanup, workspace features, and API/database reconnection with persisted records and sessions. Existing browser tests exercise the React frontend through both development and production proxies. Run `npm run check` in this backend and `npm test` if you have a local copy of `tests/`; run `npm run test:e2e` in the frontend for current results. Importing the collection does not itself execute tests.
 
 The instructor PDF remains unavailable. Production password recovery still requires an email provider. Atlas or a local replica set is required for transactions. No private Atlas database was used for automated tests. Credential values previously present in the tracked environment example were replaced with placeholders; rotate any credentials that were exposed there. The actual private .env is preserved.

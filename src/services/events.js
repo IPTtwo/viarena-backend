@@ -9,8 +9,8 @@ import {
 } from "../models/Workspace.js";
 import Event from "../models/Event.js";
 import AuditLog from "../models/AuditLog.js";
-import { canManage } from "../src/middleware/auth.js";
-import { fail, validId } from "../src/utils/http.js";
+import { canManage } from "../middleware/auth.js";
+import { fail, validId } from "../utils/http.js";
 const get = async (id) => {
   if (!validId(id)) throw fail(400, "Invalid event ID");
   const e = await Event.findById(id);
@@ -34,6 +34,7 @@ export async function getEvents({
   if (query.status === "past") filter.end = { $lt: new Date() };
   const [events, total] = await Promise.all([
     Event.find(filter)
+      .select("-coOrganizers")
       .sort({ start: 1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -55,7 +56,10 @@ export async function getEventById({
     (!user || !canManage(event, user, "edit"))
   )
     throw fail(404, "Event not found");
-  return { event };
+  if (canManage(event, user, "edit")) return { event };
+  const publicEvent = event.toJSON();
+  delete publicEvent.coOrganizers;
+  return { event: publicEvent };
 }
 
 export async function addEvent({

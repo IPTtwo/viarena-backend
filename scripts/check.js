@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 function check(dir) {
@@ -10,15 +10,6 @@ function check(dir) {
   }
 }
 execFileSync(process.execPath, ["--check", "server.js"]);
-for (const dir of [
-  "src",
-  "routes",
-  "controllers",
-  "services",
-  "validators",
-  "models",
-  "scripts",
-  "tests",
-])
-  check(dir);
+for (const dir of ["src", "scripts"]) check(dir);
+if (existsSync("tests")) check("tests");
 console.log("All JavaScript syntax checks passed");

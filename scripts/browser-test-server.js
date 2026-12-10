@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { app } from "../src/app.js";
-import User from "../models/User.js";
+import User from "../src/models/User.js";
 
 const database = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 await mongoose.connect(database.getUri());

@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import User from "../models/User.js";
 import Session from "../models/Session.js";
 const hashToken = (value) =>
   crypto.createHash("sha256").update(value).digest("hex");
+const isSessionToken = (value) =>
+  typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
 const sessionDays = () => Number(process.env.SESSION_DAYS) || 7;
 
@@ -40,7 +43,8 @@ export async function authenticate(email, password) {
 }
 
 export async function removeSession(rawToken) {
-  if (rawToken) await Session.deleteOne({ tokenHash: hashToken(rawToken) });
+  if (isSessionToken(rawToken))
+    await Session.deleteOne({ tokenHash: hashToken(rawToken) });
 }
 
 export async function issuePasswordReset(email) {
@@ -54,24 +58,28 @@ export async function issuePasswordReset(email) {
 }
 
 export async function resetPassword(token, password) {
-  const user = await User.findOne({
-    resetHash: hashToken(token),
-    resetExpires: { $gt: new Date() },
+  const resetHash = hashToken(token);
+  const passwordHash = await bcrypt.hash(password, 12);
+  await mongoose.connection.transaction(async (session) => {
+    const user = await User.findOneAndUpdate(
+      { resetHash, resetExpires: { $gt: new Date() } },
+      {
+        $set: { passwordHash },
+        $unset: { resetHash: 1, resetExpires: 1 },
+      },
+      { session },
+    ).select("_id");
+    if (!user) {
+      const error = new Error("Invalid or expired reset token");
+      error.status = 400;
+      throw error;
+    }
+    await Session.deleteMany({ userId: user._id }, { session });
   });
-  if (!user) {
-    const error = new Error("Invalid or expired reset token");
-    error.status = 400;
-    throw error;
-  }
-  user.passwordHash = await bcrypt.hash(password, 12);
-  user.resetHash = undefined;
-  user.resetExpires = undefined;
-  await user.save();
-  await Session.deleteMany({ userId: user._id });
 }
 
 export async function restoreSession(raw) {
-  if (!raw) return null;
+  if (!isSessionToken(raw)) return null;
   const session = await Session.findOne({
     tokenHash: hashToken(raw),
     expiresAt: { $gt: new Date() },

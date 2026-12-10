@@ -3,8 +3,8 @@ import Event from "../models/Event.js";
 import Registration from "../models/Registration.js";
 import AuditLog from "../models/AuditLog.js";
 import { Team, Task, Attendance } from "../models/Workspace.js";
-import { canManage } from "../src/middleware/auth.js";
-import { fail, validId } from "../src/utils/http.js";
+import { canManage } from "../middleware/auth.js";
+import { fail, validId } from "../utils/http.js";
 
 const eventFor = async (id, session = null) => {
   if (!validId(id)) throw fail(400, "Invalid event ID");

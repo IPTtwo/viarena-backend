@@ -7,7 +7,7 @@ import {
   date,
   defaultText,
 } from "./common.js";
-import { fail } from "../src/utils/http.js";
+import { fail } from "../utils/http.js";
 const permissions = [
   "manage_event",
   "manage_registrations",

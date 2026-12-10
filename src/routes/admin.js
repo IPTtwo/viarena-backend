@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { requireAuth, requireRole } from "../src/middleware/auth.js";
+import { requireAuth, requireRole } from "../middleware/auth.js";
 import * as controller from "../controllers/admin.js";
 import * as rules from "../validators/admin.js";
 const router = Router();

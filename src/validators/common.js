@@ -1,5 +1,5 @@
 import { body, validationResult } from "express-validator";
-import { fail } from "../src/utils/http.js";
+import { fail } from "../utils/http.js";
 
 // Reject unexpected fields on edits; ignore server-owned fields on signup/create.
 export function allowedFields(keys, { path = "", strip = false } = {}) {

@@ -3,7 +3,7 @@ import {
   optionalAuth,
   requireAuth,
   requireRole,
-} from "../src/middleware/auth.js";
+} from "../middleware/auth.js";
 import * as controller from "../controllers/events.js";
 import * as rules from "../validators/events.js";
 const router = Router();

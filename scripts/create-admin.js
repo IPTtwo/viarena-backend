@@ -2,9 +2,9 @@ import "dotenv/config";
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { connectDB } from "../src/config/db.js";
-import { checkValidation } from "../validators/common.js";
-import User from "../models/User.js";
-import { signupRules } from "../validators/auth.js";
+import { checkValidation } from "../src/validators/common.js";
+import User from "../src/models/User.js";
+import { signupRules } from "../src/validators/auth.js";
 
 try {
   const [email, studentId, name] = process.argv.slice(2);
@@ -49,7 +49,7 @@ try {
     error.code === 11000
       ? "Email or student ID already exists."
       : error.status === 400
-        ? "Invalid account fields. Use a school email, a 3–40 character student ID, and an 8–128 character password with uppercase, lowercase and a digit."
+        ? "Invalid account fields. Use a school email, a 3–40 character student ID, and a password of at least 8 characters and at most 72 UTF-8 bytes with uppercase, lowercase and a digit."
         : error.message,
   );
   process.exitCode = 1;

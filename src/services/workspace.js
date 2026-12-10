@@ -10,8 +10,8 @@ import {
   Attendance,
   JoinCode,
 } from "../models/Workspace.js";
-import { canManage } from "../src/middleware/auth.js";
-import { fail } from "../src/utils/http.js";
+import { canManage } from "../middleware/auth.js";
+import { fail } from "../utils/http.js";
 
 const manager = (event, user) => canManage(event, user, "manage_teams");
 const owner = (event, user) =>

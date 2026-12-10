@@ -2,7 +2,7 @@ import User from "../models/User.js";
 import Event from "../models/Event.js";
 import AuditLog from "../models/AuditLog.js";
 
-import { fail, validId } from "../src/utils/http.js";
+import { fail, validId } from "../utils/http.js";
 export async function getUsers({
   params = {},
   query = {},
