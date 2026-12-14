@@ -92,6 +92,8 @@ export async function updateEvent({
   const updates = Object.fromEntries(
     Object.entries(parsed).filter(([key]) => Object.hasOwn(body, key)),
   );
+  // Editors echo the workspace URL when the existing cover is unchanged.
+  if (updates.cover?.startsWith(`/api/events/${event._id}/cover?v=`)) delete updates.cover;
   Object.assign(event, updates);
   if (
     event.end <= event.start ||

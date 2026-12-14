@@ -41,20 +41,22 @@ export async function getWorkspace({
   const staffFilter = user
     ? { $or: [{ ownerId: user._id }, { "coOrganizers.userId": user._id }] }
     : null;
-  const managed = user ? await Event.find(admin ? {} : staffFilter).lean() : [];
+  const managed = user
+    ? await Event.find(admin ? {} : staffFilter).select('ownerId coOrganizers').lean()
+    : [];
   const managedIds = managed.map((e) => e._id);
-  const events = await Event.find(
-    admin
-      ? {}
-      : {
-          $or: [
-            { visibility: "Published" },
-            ...(user ? [{ _id: { $in: managedIds } }] : []),
-          ],
-        },
-  )
-    .sort({ start: 1 })
-    .lean();
+  // Keep inline images out of the database transfer as well as the login response.
+  const events = await Event.aggregate([
+    { $match: admin ? {} : {
+      $or: [{ visibility: 'Published' }, { _id: { $in: managedIds } }],
+    } },
+    { $sort: { start: 1 } },
+    { $set: { cover: { $cond: [
+      { $regexMatch: { input: { $ifNull: ['$cover', ''] }, regex: /^data:image\/(png|jpeg|webp);base64,/ } },
+      { $concat: ['/api/events/', { $toString: '$_id' }, '/cover?v=', { $toString: { $ifNull: ['$updatedAt', ''] } }] },
+      '$cover',
+    ] } } },
+  ]);
   const eventIds = events.map((e) => e._id);
   const teamEvents = managed.filter((e) => manager(e, user)).map((e) => e._id);
   const rosterEvents = managed

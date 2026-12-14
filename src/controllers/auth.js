@@ -1,10 +1,10 @@
+import { sendReset } from "../services/reset-mail.js";
 import { checkValidation } from "../validators/common.js";
 import { asyncHandler, fail } from "../utils/http.js";
 import { requireAuth } from "../middleware/auth.js";
 import {
   authenticate,
   createParticipant,
-  issuePasswordReset,
   removeSession,
   resetPassword,
 } from "../services/auth.js";
@@ -47,20 +47,15 @@ export const me = [requireAuth, (req, res) => res.json({ user: req.user })];
 
 export const forgotPassword = asyncHandler(async (req, res) => {
   checkValidation(req);
-  if (
-    process.env.NODE_ENV !== "development" ||
-    process.env.LOG_DEV_RESET_LINKS !== "true"
-  )
-    return res.status(503).json({ error: "Password recovery is unavailable" });
   const { email } = req.body;
-  const token = await issuePasswordReset(email);
-  if (token)
-    console.log(
-      "DEV RESET LINK:",
-      `${process.env.RESET_BASE_URL || "http://localhost:5173/reset-password"}?token=${token}`,
-    );
+  try {
+    await sendReset(email);
+  } catch (error) {
+    if (error.status !== 503) throw error;
+    return res.status(503).json({ error: "Password recovery is unavailable. Try again later." });
+  }
   res.json({
-    message: "If the account exists, a recovery link is available in the local development logs.",
+    message: "If the account exists, recovery instructions will be sent.",
   });
 });
 

@@ -14,6 +14,12 @@ router.get(
   rules.getEventById,
   controller.getEventById,
 );
+router.get(
+  "/:eventId/cover",
+  optionalAuth,
+  rules.getEventById,
+  controller.getEventCover,
+);
 router.post(
   "/",
   requireAuth,

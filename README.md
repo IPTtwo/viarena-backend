@@ -116,11 +116,11 @@ Streams are external links. Images use bounded JSON/data URLs. The API accepts n
 | Request throttling | An IP can make 60 total auth requests every 15 minutes. Within that budget, endpoint limits are 10 signups, 20 logins, 5 recovery requests, and 10 reset attempts. The workspace snapshot allows 120 requests per minute and join-code lookup allows 30. Throttled requests return `429` and include `Retry-After`. | [Global auth limit](./src/app.js), [Auth routes](./src/routes/auth.js), [Workspace routes](./src/routes/workspace.js), [Limiter helper](./src/middleware/rate-limit.js) |
 | Public event responses | The event list and public event detail omit co-organizer IDs and their permission assignments. Users with permission to edit the event can still see its staff assignments in the detail response. | [Event service](./src/services/events.js) |
 | Password handling | bcrypt hashes passwords before storage. Signup, administrator creation, and password reset cap new passwords at 72 UTF-8 bytes to prevent bcrypt from silently ignoring trailing bytes. Existing accounts can still sign in with their current passwords. | [Password validation](./src/validators/auth.js), [Auth service](./src/services/auth.js), [Administrator script](./scripts/create-admin.js) |
-| Password recovery | With local recovery enabled, the API generates a token valid for 15 minutes and stores only its hash. A MongoDB transaction consumes the token, updates the password, and deletes the account's stored sessions. Local reset links appear in the backend terminal only with `NODE_ENV=development` and `LOG_DEV_RESET_LINKS=true`. | [Recovery controller](./src/controllers/auth.js), [Auth service](./src/services/auth.js), [Example configuration](./.env.example) |
+| Password recovery | The API generates a token valid for 15 minutes and stores only its hash. A MongoDB transaction consumes the token, updates the password, and deletes the account's stored sessions. Local reset links appear in the backend terminal only with `NODE_ENV=development` and `LOG_DEV_RESET_LINKS=true`. | [Recovery controller](./src/controllers/auth.js), [Auth service](./src/services/auth.js), [Example configuration](./.env.example) |
 
 Set `CLIENT_ORIGIN` to the browser-facing frontend origin, including the scheme and any non-default port. List additional trusted origins as comma-separated values. Set `NODE_ENV=production` on the deployed API and use HTTPS. Verify `TRUST_PROXY_HOPS` against the deployment setup so the limiter sees client IPs. The limiter counters reset when the process restarts and are per instance. A shared store or gateway is needed for a single quota across multiple instances.
 
-Production recovery returns `503` until an email delivery flow is added. Signup still checks only the email domain and student ID format and uniqueness. Verifying mailbox ownership and matching student IDs to a trusted roster require separate systems. The workspace snapshot still returns the full published event set for frontend compatibility.
+Production recovery requires `RESEND_API_KEY`, a verified sender in `RESET_FROM`, and an HTTPS `RESET_BASE_URL` ending in `/reset-password` whose origin matches a `CLIENT_ORIGIN` entry. Missing delivery configuration returns `503`. Signup still checks only the email domain and student ID format and uniqueness. Verifying mailbox ownership and matching student IDs to a trusted roster require separate systems. The workspace snapshot still returns the full published event set for frontend compatibility.
 
 With a local copy of `tests/`, run `npm test` to verify origin checks, event field visibility, concurrent password resets, and rate-limit responses against a disposable MongoDB replica set.
 
@@ -153,6 +153,13 @@ Browser tests build the frontend and use temporary ports `5001`, `5174`, `5175`.
 | Frontend `npm run build` | Production assets in `dist` |
 | Frontend `npm run preview` | Local build preview |
 | Frontend `npm start` | Serve `dist` and proxy `/api` on an ordinary Node host |
+
+## Deploy the API on Render
+
+1. Connect this repository to a Node web service. Use the repository root, build with `npm ci --omit=dev`, start with `npm start`, and set the health check to `/api/health`. Render supplies `PORT`.
+2. Set `NODE_ENV=production`, `MONGODB_URI`, and `CLIENT_ORIGIN` in Render. Use the frontend HTTPS origin without a trailing slash. Allow the service's outbound IP ranges in Atlas. Check the trusted proxy path before configuring `TRUST_PROXY_HOPS`.
+3. Configure the recovery variables above and keep `LOG_DEV_RESET_LINKS=false`. Store credentials in the service environment.
+4. Point the frontend's same-origin API proxy at the Render HTTPS origin. Verify both `/api/health` and `/api/workspace` through the frontend, then test login and a session refresh.
 
 ## Deploy both repositories on Vercel
 
@@ -197,19 +204,7 @@ If deployment protection returns a protection/login page to the frontend proxy, 
 
 ### 3. Configure and deploy the frontend
 
-Edit `client/vercel.json` in the frontend repository. Replace **both** `https://replace-with-your-backend.vercel.app` destinations with the real backend production origin. Preserve `/api` in the destination paths. API rules must precede the SPA fallback:
-
-```json
-{
-  "rewrites": [
-    { "source": "/api", "destination": "https://viarena-api.vercel.app/api" },
-    { "source": "/api/:path*", "destination": "https://viarena-api.vercel.app/api/:path*" },
-    { "source": "/((?!api(?:/|$)).*)", "destination": "/index.html" }
-  ]
-}
-```
-
-Commit/push the domain change, then import the frontend repository as a second project:
+For a frontend using `client/vercel.ts`, set `API_PROXY_TARGET` to the HTTPS backend origin without `/api` in the frontend Vercel project. If the frontend still uses `client/vercel.json`, set both API rewrite destinations there and keep them before the SPA fallback.
 
 | Setting | Value |
 | --- | --- |
@@ -221,7 +216,7 @@ Commit/push the domain change, then import the frontend repository as a second p
 | Node.js version | Same as backend |
 | Environment variable | `VITE_API_BASE_URL=/api` |
 
-Vercel serves static assets and applies rewrites. It does **not** run `npm start` or `scripts/serve.mjs`. `API_PROXY_TARGET` controls local Vite/ordinary Node hosting and does **not** configure Vercel routing. Rewrite changes need deployment; Vite environment changes need rebuild. See [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite) and [external rewrites](https://vercel.com/docs/routing/rewrites).
+Vercel serves static assets and applies rewrites. It does **not** run `npm start` or `scripts/serve.mjs`. `API_PROXY_TARGET` also configures local Vite and Node hosting. Rewrite changes need deployment; Vite environment changes need rebuild. See [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite) and [external rewrites](https://vercel.com/docs/routing/rewrites).
 
 ### 4. Finish and verify
 
@@ -232,7 +227,7 @@ Vercel serves static assets and applies rewrites. It does **not** run `npm start
 5. Refresh `/profile` to check SPA routing. Missing `/api` routes must remain JSON 404s.
 6. Check backend function logs for database/errors without logging secrets or session cookies.
 
-For Preview deployments, use a separate database and explicitly configure backend destinations and allowed frontend origins. The committed rewrite has a fixed backend URL: previews use it too unless you change that deployment's configuration. Avoid connecting unreviewed previews to production data.
+For Preview deployments, use a separate database and explicitly configure backend destinations and allowed frontend origins. Avoid connecting unreviewed previews to production data.
 
 ## Ordinary Node hosting alternative
 

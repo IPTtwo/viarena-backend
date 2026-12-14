@@ -59,6 +59,8 @@ export async function issuePasswordReset(email) {
 
 export async function resetPassword(token, password) {
   const resetHash = hashToken(token);
+  if (!(await User.exists({ resetHash, resetExpires: { $gt: new Date() } })))
+    throw Object.assign(new Error("Invalid or expired reset token"), { status: 400 });
   const passwordHash = await bcrypt.hash(password, 12);
   await mongoose.connection.transaction(async (session) => {
     const user = await User.findOneAndUpdate(
