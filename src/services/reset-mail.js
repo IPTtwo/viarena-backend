@@ -1,20 +1,34 @@
+import { getClientOrigins } from "../config/http.js";
 import { fail } from "../utils/http.js";
 import { issuePasswordReset } from "./auth.js";
 
 export async function sendReset(email) {
-  const { NODE_ENV, LOG_DEV_RESET_LINKS, RESEND_API_KEY, RESET_FROM, RESET_BASE_URL, CLIENT_ORIGIN } = process.env;
+  const {
+    NODE_ENV,
+    LOG_DEV_RESET_LINKS,
+    RESEND_API_KEY,
+    RESET_FROM,
+    RESET_BASE_URL,
+  } = process.env;
   const preview = NODE_ENV === "development" && LOG_DEV_RESET_LINKS === "true";
-  const unavailable = () => fail(503, "Password recovery is unavailable. Try again later.");
-  if (!preview && (!RESEND_API_KEY || !RESET_FROM || !RESET_BASE_URL)) throw unavailable();
+  const unavailable = () =>
+    fail(503, "Password recovery is unavailable. Try again later.");
+  if (!preview && (!RESEND_API_KEY || !RESET_FROM || !RESET_BASE_URL))
+    throw unavailable();
   let link;
   try {
     link = new URL(RESET_BASE_URL || "http://localhost:5173/reset-password");
   } catch {
     throw unavailable();
   }
-  const origins = (CLIENT_ORIGIN || "http://localhost:5173").split(",").map(value => value.trim());
-  if (!origins.includes(link.origin) || link.username || link.password ||
-      link.pathname !== "/reset-password" || (!preview && link.protocol !== "https:"))
+  const origins = getClientOrigins();
+  if (
+    !origins.includes(link.origin) ||
+    link.username ||
+    link.password ||
+    link.pathname !== "/reset-password" ||
+    (!preview && link.protocol !== "https:")
+  )
     throw unavailable();
   const token = await issuePasswordReset(email);
   if (!token) return;
@@ -26,14 +40,19 @@ export async function sendReset(email) {
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: "Bearer " + RESEND_API_KEY, "Content-Type": "application/json" },
+      headers: {
+        Authorization: "Bearer " + RESEND_API_KEY,
+        "Content-Type": "application/json",
+      },
       redirect: "error",
       signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         from: RESET_FROM,
         to: [email],
         subject: "Reset your ViArena password",
-        text: "Use this link within 15 minutes to reset your ViArena password. If you did not request this, ignore this email.\n\n" + link.href,
+        text:
+          "Use this link within 15 minutes to reset your ViArena password. If you did not request this, ignore this email.\n\n" +
+          link.href,
       }),
     });
     if (!response.ok || !(await response.json()).id) throw unavailable();

@@ -1,3 +1,4 @@
+import { cookieName } from "../config/http.js";
 import { sendReset } from "../services/reset-mail.js";
 import { checkValidation } from "../validators/common.js";
 import { asyncHandler, fail } from "../utils/http.js";
@@ -9,7 +10,6 @@ import {
   resetPassword,
 } from "../services/auth.js";
 
-const cookieName = () => process.env.COOKIE_NAME || "viarena_session";
 const cookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
@@ -29,10 +29,10 @@ export const signup = asyncHandler(async (req, res) => {
 export const login = asyncHandler(async (req, res) => {
   checkValidation(req);
   const { email, password } = req.body;
-  const { user, rawToken, days } = await authenticate(email, password);
+  const { user, rawToken, maxAge } = await authenticate(email, password);
   res.cookie(cookieName(), rawToken, {
     ...cookieOptions(),
-    maxAge: days * 86400000,
+    maxAge,
   });
   res.json({ user: user.toJSON() });
 });

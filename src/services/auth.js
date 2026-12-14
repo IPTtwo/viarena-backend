@@ -1,3 +1,5 @@
+import { sessionDurationMs } from "../config/http.js";
+import { fail } from "../utils/http.js";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
@@ -8,13 +10,11 @@ const hashToken = (value) =>
 const isSessionToken = (value) =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
-const sessionDays = () => Number(process.env.SESSION_DAYS) || 7;
+const newToken = () => crypto.randomBytes(32).toString("hex");
 
 export async function createParticipant({ name, email, studentId, password }) {
   if (await User.exists({ $or: [{ email }, { studentId }] })) {
-    const error = new Error("Email or student ID already registered");
-    error.status = 409;
-    throw error;
+    throw fail(409, "Email or student ID already registered");
   }
   return User.create({
     name,
@@ -28,18 +28,16 @@ export async function createParticipant({ name, email, studentId, password }) {
 export async function authenticate(email, password) {
   const user = await User.findOne({ email }).select("+passwordHash");
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-    const error = new Error("Invalid credentials");
-    error.status = 401;
-    throw error;
+    throw fail(401, "Invalid credentials");
   }
-  const rawToken = crypto.randomBytes(32).toString("hex");
-  const days = sessionDays();
+  const rawToken = newToken();
+  const maxAge = sessionDurationMs();
   await Session.create({
     userId: user._id,
     tokenHash: hashToken(rawToken),
-    expiresAt: new Date(Date.now() + days * 86400000),
+    expiresAt: new Date(Date.now() + maxAge),
   });
-  return { user, rawToken, days };
+  return { user, rawToken, maxAge };
 }
 
 export async function removeSession(rawToken) {
@@ -50,7 +48,7 @@ export async function removeSession(rawToken) {
 export async function issuePasswordReset(email) {
   const user = await User.findOne({ email });
   if (!user) return null;
-  const token = crypto.randomBytes(32).toString("hex");
+  const token = newToken();
   user.resetHash = hashToken(token);
   user.resetExpires = new Date(Date.now() + 15 * 60 * 1000);
   await user.save();
@@ -60,7 +58,7 @@ export async function issuePasswordReset(email) {
 export async function resetPassword(token, password) {
   const resetHash = hashToken(token);
   if (!(await User.exists({ resetHash, resetExpires: { $gt: new Date() } })))
-    throw Object.assign(new Error("Invalid or expired reset token"), { status: 400 });
+    throw fail(400, "Invalid or expired reset token");
   const passwordHash = await bcrypt.hash(password, 12);
   await mongoose.connection.transaction(async (session) => {
     const user = await User.findOneAndUpdate(
@@ -72,9 +70,7 @@ export async function resetPassword(token, password) {
       { session },
     ).select("_id");
     if (!user) {
-      const error = new Error("Invalid or expired reset token");
-      error.status = 400;
-      throw error;
+      throw fail(400, "Invalid or expired reset token");
     }
     await Session.deleteMany({ userId: user._id }, { session });
   });

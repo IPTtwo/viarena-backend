@@ -1,3 +1,4 @@
+import { getClientOrigins } from "./config/http.js";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -18,10 +19,7 @@ if (!Number.isInteger(proxyHops) || proxyHops < 0 || proxyHops > 5)
   throw new Error("TRUST_PROXY_HOPS must be an integer from 0 to 5.");
 app.set("trust proxy", proxyHops);
 app.disable("x-powered-by");
-const clientOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+const clientOrigins = getClientOrigins();
 app.use(
   helmet({
     contentSecurityPolicy: {
